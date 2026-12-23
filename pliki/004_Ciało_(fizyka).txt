@@ -1,0 +1,16 @@
+TYTUL: Ciało (fizyka)
+ZRODLO: https://pl.wikipedia.org/wiki/Cia%C5%82o_%28fizyka%29
+LICENCJA: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+AUTORZY: Wikimedia Foundation i autorzy artykulu Wikipedia.
+
+Ciało (ciało fizyczne) – termin z zakresu fizyki i innych dziedzin nauki, oznaczający zbiór cząstek o niezerowej masie spoczynkowej, traktowany jest jako całość. W odróżnieniu od ciała fizycznego posiadającego niezerową masę spoczynkową, zbiór cząstek o masie spoczynkowej zerowej (będący nośnikiem oddziaływań grawitacyjnych lub elektromagnetycznych) stanowi pole fizyczne. Określenie ciało fizyczne jest podstawowym pojęciem używanym w definicjach i prawach fizycznych w mechanice klasycznej jak i kwantowej, elektrodynamice i innych. Zastępuje słowa: materia, bryła, organizm, obiekt astronomiczny, przedmiot itp.
+Dwa lub więcej ciał tworzy układ fizyczny.
+
+
+Zobacz też
+stan skupienia
+przedmiot fizyczny
+materia
+
+
+Przypisy

@@ -1,0 +1,6 @@
+cmake-build-*/
+.idea/
+.vscode/
+.DS_Store
+*.o
+*.exe
