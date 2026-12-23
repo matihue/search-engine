@@ -33,6 +33,11 @@ struct docData {
     std::string dir;
 };
 
+struct sentence {
+    int position = 0;
+    std::string content;
+};
+
 
 // helpers
 void removeInterpunction(std::string& word) {
@@ -192,7 +197,7 @@ void tokenizeDocument(const docData& doc, std::vector<token>& tokens) {
 
 // initializers
 std::vector<docData> createDocs() {
-    fs::path folder = fs::current_path().parent_path() / "pliki" / "test" ;
+    fs::path folder = fs::current_path().parent_path() / "pliki" ;
     std::vector<docData> documents;
 
     int index = 0;
@@ -349,7 +354,7 @@ std::vector<token>::iterator fuzzySearch(const std::string& word, std::vector<to
 }
 
 
-// search module
+// search module -> do przebudowy, pod nowy algorytm
 int search(std::string& query, std::vector<token>& tokens) {
     std::vector<std::string> queryTokens = tokenizer(query);
     std::vector<token> searchTokens;
@@ -421,6 +426,83 @@ void open(int index, std::vector<docData>& documents) {
     std::system(command.c_str());
 }
 
+std::vector<sentence> docSentences(const docData& doc) {
+    std::vector<sentence> docSentences;
+
+    std::ifstream file(doc.dir);
+    if (!file.is_open()) {
+        std::cerr << "Nie mozna otworzyc pliku: " << doc.dir << '\n';
+        return docSentences;
+    }
+
+    sentence currentSentence;
+    char ch;
+    bool afterDotAndSpace = false;
+    char prevChar = '\0';
+
+    while (file.get(ch)) {
+        if (ch == '\n' || ch == '\r') {
+            ch = ' ';
+        }
+
+        if (afterDotAndSpace && std::isupper(static_cast<unsigned char>(ch))) {
+            docSentences.push_back(currentSentence);
+            int nextPos = currentSentence.position + static_cast<int>(currentSentence.content.length());
+            currentSentence = sentence{nextPos, ""};
+            afterDotAndSpace = false;
+        } else if (prevChar == '.' && ch == ' ') {
+            afterDotAndSpace = true;
+        } else if (ch != ' ') {
+            afterDotAndSpace = false;
+        }
+
+        currentSentence.content.push_back(ch);
+        prevChar = ch;
+    }
+
+    if (!currentSentence.content.empty()) {
+        docSentences.push_back(currentSentence);
+    }
+
+    return docSentences;
+}
+
+std::string bestSentence(const docData& doc, const std::string& token) {
+    auto sentences = docSentences(doc);
+    std::pair<sentence, float> best{{}, -1.0f};
+    for (auto& sent : sentences) {
+        auto pureSentence = tokenizer(sent.content);
+
+        int amount = 0;
+        int firstPos = -1;
+
+        for (int i = 0; i < static_cast<int>(pureSentence.size()); ++i) {
+            if (pureSentence[i] == token) {
+                if (firstPos == -1) {
+                    firstPos = i;
+                }
+                amount++;
+            }
+        }
+
+        if (firstPos == -1) {continue;}
+
+        float density = static_cast<float>(amount) / static_cast<float>(pureSentence.size());
+        float leadInSentenceMultip = 2.0f / (static_cast<float>(firstPos) + 1.0f);
+
+        int sentenceIndex = static_cast<int>(&sent - &sentences[0]);
+        float leadOutSentenceMultip = std::sqrt(1.0f / (static_cast<float>(sentenceIndex) + 1.0f));
+
+        float score = density * leadInSentenceMultip * leadOutSentenceMultip;
+
+        if (score > best.second) {
+            best.first = sent;
+            best.second = score;
+        }
+    }
+
+    return best.first.content;
+}
 
 int main() {
     std::vector<docData> documents = createDocs();
@@ -431,6 +513,8 @@ int main() {
 
     int articleIndex = search(query, tokens);
     std::cout << articleIndex << '\n';
+    std::cout << bestSentence(documents[articleIndex], fuzzySearch(query, tokens)->name);
+
     if (articleIndex != -1) {
         open(articleIndex, documents);
     }
