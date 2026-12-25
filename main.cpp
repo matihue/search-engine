@@ -13,6 +13,7 @@
 #include <filesystem>
 #include "utf8.h"
 #include <cmath>
+#include <set>
 
 namespace fs = std::filesystem;
 
@@ -36,6 +37,13 @@ struct docData {
 struct sentence {
     int position = 0;
     std::string content;
+};
+
+struct articleScore {
+    int index;
+    float score;
+    std::set<std::string> diffTokens;
+    sentence bestSentence;
 };
 
 
@@ -354,63 +362,6 @@ std::vector<token>::iterator fuzzySearch(const std::string& word, std::vector<to
 }
 
 
-// search module -> do przebudowy, pod nowy algorytm
-int search(std::string& query, std::vector<token>& tokens) {
-    std::vector<std::string> queryTokens = tokenizer(query);
-    std::vector<token> searchTokens;
-
-    for (const std::string& token: queryTokens) {
-        auto wynik =  binarySearch(token, tokens);
-        if (wynik == tokens.end() && !tokens.empty()) {
-            wynik--;
-        }
-        else if (wynik == tokens.end() && tokens.empty()) {
-            return -1;
-        }
-
-        if (wynik->name == token) {
-            searchTokens.push_back(*wynik);
-        }
-        else {
-            auto bestResult = fuzzySearch(token, tokens);
-
-            searchTokens.push_back(*bestResult);
-        }
-    }
-
-    struct articleScore {
-        int index;
-        int score;
-    };
-
-    std::vector<articleScore> queryArticles;
-    for (const auto& token: searchTokens) {
-        for (const auto& article: token.articles) {
-            auto wynik = std::find_if(queryArticles.begin(), queryArticles.end(),
-                [&article](const articleScore& a) {
-                    return a.index == article.docIndex;
-                });
-            if (wynik == queryArticles.end()) {
-                queryArticles.push_back(articleScore{article.docIndex, static_cast<int>(article.positions.size())});
-            }
-            else {
-                wynik->score += static_cast<int>(article.positions.size());
-            }
-        }
-    }
-
-    std::sort(queryArticles.begin(), queryArticles.end(), [](const articleScore& a, const articleScore& b) {
-        return a.score > b.score;
-    });
-
-    if (queryArticles.empty()) {
-        return -1;
-    }
-
-    return queryArticles[0].index;
-}
-
-
 // open
 void open(int index, std::vector<docData>& documents) {
     auto wynik = std::find_if(documents.begin(), documents.end(),
@@ -422,10 +373,12 @@ void open(int index, std::vector<docData>& documents) {
         return;
     }
 
-    std::string command = "start \"\" \"" + wynik->dir + "\"";
+    std::string command = R"(start "" ")" + wynik->dir + "\"";
     std::system(command.c_str());
 }
 
+
+// search module
 std::vector<sentence> docSentences(const docData& doc) {
     std::vector<sentence> docSentences;
 
@@ -467,55 +420,218 @@ std::vector<sentence> docSentences(const docData& doc) {
     return docSentences;
 }
 
-std::string bestSentence(const docData& doc, const std::string& token) {
-    auto sentences = docSentences(doc);
-    std::pair<sentence, float> best{{}, -1.0f};
-    for (auto& sent : sentences) {
-        auto pureSentence = tokenizer(sent.content);
+int distBetweenOcurs(const auto& occurrences) {
 
-        int amount = 0;
-        int firstPos = -1;
+    struct chain {
+        std::vector<int> positions;
 
-        for (int i = 0; i < static_cast<int>(pureSentence.size()); ++i) {
-            if (pureSentence[i] == token) {
-                if (firstPos == -1) {
-                    firstPos = i;
+        int distance() {
+            int smallest = -1;
+            int biggest = -1;
+
+            for (int pos : positions) {
+                if (pos < smallest || smallest == -1) {
+                    smallest = pos;
                 }
-                amount++;
+                if (pos > biggest || biggest == -1) {
+                    biggest = pos;
+                }
+            }
+
+            return biggest - smallest - ((positions.size()-1));
+        }
+    };
+
+    std::vector<chain> chains;
+
+    for (int pos : occurrences[0].second) {
+        chains.push_back(chain({pos}));
+    }
+
+    for (int i = 1; i < occurrences.size(); ++i) {
+
+        std::vector<chain> newChains;
+
+        for (chain chain2: chains) {
+            for (int pos : occurrences[i].second) {
+                if (chain2.positions.back() < pos) {
+                    chain copy = chain2;
+                    copy.positions.push_back(pos);
+                    newChains.push_back(copy);
+                }
             }
         }
 
-        if (firstPos == -1) {continue;}
+        chains = newChains;
+    }
 
-        float density = static_cast<float>(amount) / static_cast<float>(pureSentence.size());
-        float leadInSentenceMultip = 2.0f / (static_cast<float>(firstPos) + 1.0f);
+    std::sort(chains.begin(), chains.end(), [](chain& a , chain& b) {
+       return a.distance() < b.distance();
+    });
 
-        int sentenceIndex = static_cast<int>(&sent - &sentences[0]);
-        float leadOutSentenceMultip = std::sqrt(1.0f / (static_cast<float>(sentenceIndex) + 1.0f));
+    if (!chains.empty()) {
+        return chains[0].distance()+1;
+    }
+    return 1000; // plasterek, jutro naprawie
 
-        float score = density * leadInSentenceMultip * leadOutSentenceMultip;
+}
 
-        if (score > best.second) {
-            best.first = sent;
-            best.second = score;
+float sentenceScore(const std::vector<token>& queryTokens, sentence sent, int index) {
+    auto tokenized = tokenizer(sent.content);
+
+    std::vector<std::pair<std::string, std::vector<int>>> occurrences;
+
+    for (const token& queryToken : queryTokens) {
+        for (int i = 0; i < static_cast<int>(tokenized.size()); ++i) {
+            if (queryToken.name == tokenized[i]) {
+                auto w = std::find_if(occurrences.begin(), occurrences.end(),
+                    [&](const std::pair<std::string, std::vector<int>>& ocur) {
+                        return ocur.first == tokenized[i];
+                });
+                if (w != occurrences.end()) {
+                    w->second.push_back(i);
+                }
+                else {
+                    occurrences.emplace_back(queryToken.name, std::vector<int>{i});
+                }
+            }
+        }
+    }
+    if (occurrences.empty()) {return 0.0f;}
+
+
+    float distMultip;
+    if (occurrences.size() > 1) {
+        distMultip = (static_cast<float>(occurrences.size()) / static_cast<float>(queryTokens.size())) * (3 / static_cast<float>(distBetweenOcurs(occurrences)));
+    }
+    else {distMultip = 1.0f / static_cast<float>(queryTokens.size());};
+
+    int pos = -1; // zabezpieczenie ktore i tak nigdy sie nie przyda
+    for (int i = 0; i < static_cast<int>(tokenized.size()); ++i) {
+        if (tokenized[i] == occurrences[0].first || pos == -1) {
+            pos = i;
         }
     }
 
-    return best.first.content;
+    float density = static_cast<float>(occurrences[0].second.size()) / static_cast<float>(tokenized.size());
+    float leadInSentenceMultip = 2.0f / (static_cast<float>(pos) + 1.0f);
+    float leadOutSentenceMultip = std::sqrt(1.0f / (static_cast<float>(index) + 1.0f));
+
+    float score = density * leadInSentenceMultip * leadOutSentenceMultip * distMultip; // ten wzor jakos mozna bedzie dopracowac wagami ale wstepnie dziala
+    return score;
 }
+
+std::pair<float, std::pair<float, sentence>> docScore(const docData& doc, const std::vector<token>& queryTokens) {
+    auto sentences = docSentences(doc);
+    float docScore = 0.0f;
+
+    auto bestSent = sentences[0];
+    float bestSentScore = 0.0f;
+
+    for (int i = 0; i < static_cast<int>(sentences.size()); ++i) {
+        float score = sentenceScore(queryTokens, sentences[i], i);
+
+        if (score > bestSentScore) {
+            bestSentScore = score;
+            bestSent = sentences[i];
+        }
+
+        docScore += score;
+    }
+
+    return std::make_pair(docScore, std::make_pair(bestSentScore, bestSent));
+}
+
+articleScore search(std::string& query, std::vector<token>& tokens, std::vector<docData>& documents) {
+    std::vector<std::string> queryTokens = tokenizer(query);
+    std::vector<token> searchTokens;
+
+    for (const std::string& token: queryTokens) {
+        auto wynik =  binarySearch(token, tokens);
+        if (wynik == tokens.end() && !tokens.empty()) {
+            wynik--;
+        }
+        else if (wynik == tokens.end() && tokens.empty()) {
+            return articleScore{-1, 0};
+        }
+
+        if (wynik->name == token) {
+            searchTokens.push_back(*wynik);
+        }
+        else {
+            auto bestResult = fuzzySearch(token, tokens);
+
+            searchTokens.push_back(*bestResult);
+        }
+    }
+
+    auto compareByScore = [](const articleScore& a, const articleScore& b) {
+        return a.score > b.score;
+    };
+
+    std::vector<articleScore> queryArticles;
+    for (const auto& token: searchTokens) {
+        for (const auto& article: token.articles) {
+            auto wynik = std::find_if(queryArticles.begin(), queryArticles.end(),
+                [&article](const articleScore& a) {
+                    return a.index == article.docIndex;
+                });
+            if (wynik == queryArticles.end()) {
+                queryArticles.push_back(articleScore{article.docIndex, static_cast<float>(article.positions.size())});
+            }
+            else {
+                wynik->score += static_cast<float>(article.positions.size());
+            }
+            wynik->diffTokens.emplace(token.name);
+        }
+    }
+
+    for (auto& article: queryArticles) {
+        article.score *= static_cast<float>(article.diffTokens.size());
+    }
+
+    std::sort(queryArticles.begin(), queryArticles.end(), compareByScore);
+
+    std::vector<articleScore> finalArticles;
+    for (int i = 0; i < std::min(5, static_cast<int>(queryArticles.size())); ++i) {
+        finalArticles.push_back(queryArticles[i]);
+    }
+
+    for (articleScore& article: finalArticles) {
+        auto docPtr = std::find_if(documents.begin(), documents.end(),
+            [&](docData& doc) {
+                return doc.index == article.index;
+            });
+
+        auto result = docScore(*docPtr, searchTokens);
+        article.score = result.first;
+        article.bestSentence = result.second.second;
+    }
+
+    std::sort(finalArticles.begin(), finalArticles.end(), compareByScore);
+
+    return finalArticles[0];
+}
+
 
 int main() {
     std::vector<docData> documents = createDocs();
     std::vector<token> tokens = createTokens(documents);
 
     std::string query;
-    std::cin >> query;
+    std::getline(std::cin, query);
 
-    int articleIndex = search(query, tokens);
-    std::cout << articleIndex << '\n';
-    std::cout << bestSentence(documents[articleIndex], fuzzySearch(query, tokens)->name);
-
-    if (articleIndex != -1) {
-        open(articleIndex, documents);
+    articleScore result = search(query, tokens, documents);
+    if (result.index == -1) {
+        std::cerr << "Error!" << std::endl;
+        return 1;
     }
+
+    std::cout << result.index << std::endl;
+    std::cout << result.bestSentence.content << std::endl;
+
+    if (result.index != -1) {
+        open(result.index, documents);
+    }
+    return 0;
 }
