@@ -14,6 +14,7 @@
 #include "utf8.h"
 #include <cmath>
 #include <set>
+#include <windows.h>
 
 namespace fs = std::filesystem;
 
@@ -44,6 +45,27 @@ struct articleScore {
     float score;
     std::set<std::string> diffTokens;
     sentence bestSentence;
+};
+
+struct chain {
+    std::vector<int> positions;
+    float score = 0.0f;
+
+    int distance() {
+        int smallest = -1;
+        int biggest = -1;
+
+        for (int pos : positions) {
+            if (pos < smallest || smallest == -1) {
+                smallest = pos;
+            }
+            if (pos > biggest || biggest == -1) {
+                biggest = pos;
+            }
+        }
+
+        return biggest - smallest - (static_cast<int>((positions.size())-1));
+    }
 };
 
 
@@ -434,27 +456,7 @@ std::vector<sentence> docSentences(const docData& doc) {
     return docSentences;
 }
 
-int distBetweenOcurs(const auto& occurrences) {
-
-    struct chain {
-        std::vector<int> positions;
-
-        int distance() {
-            int smallest = -1;
-            int biggest = -1;
-
-            for (int pos : positions) {
-                if (pos < smallest || smallest == -1) {
-                    smallest = pos;
-                }
-                if (pos > biggest || biggest == -1) {
-                    biggest = pos;
-                }
-            }
-
-            return biggest - smallest - ((positions.size()-1));
-        }
-    };
+float distBetweenOcurs(const auto& occurrences) {
 
     std::vector<chain> chains;
 
@@ -464,30 +466,33 @@ int distBetweenOcurs(const auto& occurrences) {
 
     for (int i = 1; i < occurrences.size(); ++i) {
 
-        std::vector<chain> newChains;
-
-        for (chain chain2: chains) {
+        std::vector<chain> newChains; // to nie ja zrobilem ale dziala i chyba rozumiem czemu
+        for (const chain& chain2: chains) {
             for (int pos : occurrences[i].second) {
-                if (chain2.positions.back() < pos) {
-                    chain copy = chain2;
-                    copy.positions.push_back(pos);
-                    newChains.push_back(copy);
-                }
+                chain copy = chain2;
+                copy.positions.push_back(pos);
+                newChains.push_back(copy);
             }
         }
 
         chains = newChains;
     }
 
+    for (chain chain: chains) {
+        int orderScore = 0;
+        for (int i = 0; i < static_cast<int>(chain.positions.size())-1; ++i) {
+            if (chain.positions[i+1] > chain.positions[i]) {
+                ++orderScore;
+            };
+        }
+        chain.score = static_cast<float>(orderScore) / (static_cast<float>(chain.distance()) + 0.25f);
+    }
+
     std::sort(chains.begin(), chains.end(), [](chain& a , chain& b) {
-       return a.distance() < b.distance();
+       return a.score > b.score;
     });
 
-    if (!chains.empty()) {
-        return chains[0].distance()+1;
-    }
-    return 1000; // plasterek, jutro naprawie
-
+    return chains[0].score;
 }
 
 float sentenceScore(const std::vector<token>& queryTokens, sentence sent, const int index) {
@@ -513,10 +518,10 @@ float sentenceScore(const std::vector<token>& queryTokens, sentence sent, const 
     }
     if (occurrences.empty()) {return 0.0f;}
 
-
     float distMultip;
     if (occurrences.size() > 1) {
-        distMultip = (static_cast<float>(occurrences.size()) / static_cast<float>(queryTokens.size())) * (3 / static_cast<float>(distBetweenOcurs(occurrences)));
+
+        distMultip = (static_cast<float>(occurrences.size()) / static_cast<float>(queryTokens.size())) * distBetweenOcurs(occurrences);
     }
     else {distMultip = 1.0f / static_cast<float>(queryTokens.size());};
 
@@ -556,8 +561,12 @@ std::pair<float, std::pair<float, sentence>> docScore(const docData& doc, const 
 }
 
 articleScore search(std::string& query, std::vector<token>& tokens, std::vector<docData>& documents) {
-    const std::vector<std::string> queryTokens = tokenizer(query);
+    std::vector<std::string> queryTokens = tokenizer(query);
     std::vector<token> searchTokens;
+
+    auto last = std::unique(queryTokens.begin(), queryTokens.end());
+    queryTokens.erase(last, queryTokens.end());
+
 
     if (queryTokens.empty()) {
         return articleScore{.index = -1, .score = 0};
@@ -614,33 +623,36 @@ articleScore search(std::string& query, std::vector<token>& tokens, std::vector<
 
     std::ranges::sort(queryArticles, compareByScore);
 
-    std::vector<articleScore> finalArticles;
-    for (int i = 0; i < std::min(5, static_cast<int>(queryArticles.size())); ++i) {
-        finalArticles.push_back(queryArticles[i]);
-    }
-    
-    if (finalArticles.empty()) {
+    if (queryArticles.empty()) {
         return articleScore{.index = -1, .score = 0};
     }
 
-    for (articleScore& article: finalArticles) {
+    for (articleScore& article: queryArticles) {
         auto docPtr = std::ranges::find_if(documents,
            [&](const docData& doc) {
                return doc.index == article.index;
            });
+
+        if (docPtr == documents.end()) {
+            continue;
+        }
 
         auto result = docScore(*docPtr, searchTokens);
         article.score = result.first;
         article.bestSentence = result.second.second;
     }
 
-    std::ranges::sort(finalArticles, compareByScore);
+    std::ranges::sort(queryArticles, compareByScore);
 
-    return finalArticles[0];
+    return queryArticles[0];
 }
 
 
 int main() {
+    SetConsoleCP(CP_UTF8);
+    SetConsoleOutputCP(CP_UTF8);
+
+
     std::vector<docData> documents = createDocs();
     std::vector<token> tokens = createTokens(documents);
 
