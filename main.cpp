@@ -436,10 +436,10 @@ std::vector<sentence> docSentences(const docData& doc) {
         return docSentences;
     }
 
-    const std::string fileContents(
+    const std::string fileContents{
         std::istreambuf_iterator<char>(file),
         std::istreambuf_iterator<char>()
-    );
+    };
     std::u32string unicode;
     utf8::utf8to32(
         fileContents.begin(), fileContents.end(),
