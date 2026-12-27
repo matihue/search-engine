@@ -56,7 +56,7 @@ struct chain {
         int smallest = -1;
         int biggest = -1;
 
-        for (int pos : positions) {
+        for (const int pos : positions) {
             if (pos < smallest || smallest == -1) {
                 smallest = pos;
             }
@@ -72,29 +72,24 @@ struct chain {
 
 // helpers
 void removeInterpunction(std::string& word) {
-    word.erase(
-    std::remove_if(word.begin(), word.end(), [](unsigned char c) {
+    std::erase_if(word, [](const unsigned char c) {
         return std::ispunct(c);
-    }),
-    word.end()
-    );
+    });
 };
 
 void normPlChar(char32_t& c) {
     std::u32string polChars = U"ąćęłńóśźżĄĆĘŁŃÓŚŹŻ";
-    std::u32string notPolChars = U"acelnoszzACELNOSZZ";
+    const std::u32string notPolChars = U"acelnoszzACELNOSZZ";
 
-    std::size_t poz = polChars.find(c);
-
-    if (poz != std::u32string::npos) {
+    if (const std::size_t poz = polChars.find(c); poz != std::u32string::npos) {
         c = notPolChars[poz];
     }
 }
 
 auto exists(const std::string& word, std::vector<token>& tokens) {
-    auto wynik = std::find_if(tokens.begin(), tokens.end(),
-    [&word](const token& t) {
-        return t.name == word;
+    const auto wynik = std::ranges::find_if(tokens,
+        [&word](const token& t) {
+            return t.name == word;
         }
     );
 
@@ -102,16 +97,16 @@ auto exists(const std::string& word, std::vector<token>& tokens) {
 }
 
 void alphabeticalSort(std::vector<token>& tokens) {
-    std::sort(tokens.begin(), tokens.end(), [](const token& a , const token& b) {
+    std::ranges::sort(tokens, [](const token& a , const token& b) {
        return a.name < b.name;
     });
 }
 
 auto articleExists(std::vector<articleOcur>& articles, int index) {
-    auto wynik = std::find_if(articles.begin(), articles.end(),
-    [&index](const articleOcur& a) {
-        return a.docIndex == index;
-        }
+    auto wynik = std::ranges::find_if(articles,
+      [&index](const articleOcur& a) {
+          return a.docIndex == index;
+      }
     );
 
     return wynik;
@@ -133,9 +128,7 @@ std::vector<token>::iterator binarySearch(const std::string& query, std::vector<
     int right = static_cast<int>(tokens.size()) - 1;
 
     while (left <= right) {
-        int index = (left + right) / 2;
-
-        if (query > tokens[index].name) {left += (index - left) + 1;}
+        if (int index = (left + right) / 2; query > tokens[index].name) {left += (index - left) + 1;}
         else if (query < tokens[index].name) {right -= (right - index) + 1;}
         else {return tokens.begin() + index;}
 
@@ -171,7 +164,7 @@ std::vector<std::string> tokenizer(std::string& phrase) {
     // ---------
 
     std::string word;
-    for (unsigned char c : phrase) {
+    for (const unsigned char c : phrase) {
 
         if (!std::isspace(c)) {
             word += static_cast<char>(c);
@@ -213,21 +206,18 @@ void tokenizeDocument(const docData& doc, std::vector<token>& tokens) {
 
     int pos = 0;
     for (std::string& word: tokenizeDocLineReader(file)) {
-
-        auto iter = exists(word, tokens);
-        if (iter == tokens.end()) {
+        if (auto iter = exists(word, tokens); iter == tokens.end()) {
             token newToken;
             newToken.name = word;
-            newToken.articles.push_back({doc.index, {pos}});
+            newToken.articles.push_back({.docIndex = doc.index, .positions = {pos}});
             tokens.push_back(newToken);
         }
         else {
-            auto iter2 = articleExists(iter->articles, doc.index);
-            if (iter2 != iter->articles.end()) {
+            if (auto iter2 = articleExists(iter->articles, doc.index); iter2 != iter->articles.end()) {
                 iter2->positions.push_back(pos);
             }
             else {
-                iter->articles.push_back({doc.index, {pos}});
+                iter->articles.push_back({.docIndex = doc.index, .positions = {pos}});
             }
         }
         pos++;
@@ -237,13 +227,13 @@ void tokenizeDocument(const docData& doc, std::vector<token>& tokens) {
 
 // initializers
 std::vector<docData> createDocs() {
-    fs::path folder = fs::current_path().parent_path() / "pliki" ;
+    const fs::path folder = fs::current_path().parent_path() / "pliki" ;
     std::vector<docData> documents;
 
     int index = 0;
     for (const auto& entry : fs::directory_iterator(folder)) {
         if (entry.is_regular_file() && entry.path().extension() == ".txt") {
-            documents.push_back(docData{index, entry.path().string()});
+            documents.push_back(docData{.index = index, .dir = entry.path().string()});
             index++;
         }
     }
@@ -266,7 +256,7 @@ std::vector<token> createTokens(const std::vector<docData>& documents) {
 // fuzzy-search module
 std::vector<std::string> generateWordParts(const std::string& word) {
     std::vector<std::string> parts;
-    int len = static_cast<int>(word.length());
+    const int len = static_cast<int>(word.length());
 
     for (int subLen = 2; subLen <= len; subLen++) {
         for (int startPos  = 0; startPos  <= len - subLen; startPos ++) {
@@ -310,7 +300,7 @@ float wordSimilarity(const std::string& word1, const std::string& word2) {
 
 constexpr float minimumFuzzySimilarity = 0.10f;
 
-std::vector<std::pair<std::vector<token>::iterator, float>> checkNearWords(std::vector<token>::iterator& iter, const std::string& word, std::vector<token>& tokens) {
+std::vector<std::pair<std::vector<token>::iterator, float>> checkNearWords(const std::vector<token>::iterator& iter, const std::string& word, std::vector<token>& tokens) {
 
     std::vector<std::pair<std::vector<token>::iterator, float>> words;
 
@@ -412,16 +402,16 @@ std::vector<token>::iterator fuzzySearch(const std::string& word, std::vector<to
 
 // open
 void open(int index, std::vector<docData>& documents) {
-    auto wynik = std::find_if(documents.begin(), documents.end(),
-    [index](const docData& doc) {
-        return doc.index == index;
-    });
+    const auto wynik = std::ranges::find_if(documents,
+      [index](const docData& doc) {
+          return doc.index == index;
+      });
 
     if (wynik == documents.end()) {
         return;
     }
 
-    std::string command = R"(start "" ")" + wynik->dir + "\"";
+    const std::string command = R"(start "" ")" + wynik->dir + "\"";
     std::system(command.c_str());
 }
 
@@ -504,7 +494,8 @@ float distBetweenOcurs(const auto& occurrences) {
 
     for (int i = 1; i < occurrences.size(); ++i) {
 
-        std::vector<chain> newChains; // to nie ja zrobilem ale dziala i chyba rozumiem czemu
+        // to nie ja zrobiłem, ale działa i chyba rozumiem czemu
+        std::vector<chain> newChains;
         for (const chain& chain2: chains) {
             for (int pos : occurrences[i].second) {
                 chain copy = chain2;
@@ -524,7 +515,7 @@ float distBetweenOcurs(const auto& occurrences) {
             };
         }
         chain.score = static_cast<float>(orderScore) / (static_cast<float>(chain.distance()) + 0.25f);
-        // Order-neutral alternative: chain.score = 1.0f / (static_cast<float>(chain.distance()) + 0.25f);
+        // alternatywa (niezależnie od kolejności): chain.score = 1.0f / (static_cast<float>(chain.distance()) + 0.25f);
     }
 
     std::sort(chains.begin(), chains.end(), [](chain& a , chain& b) {
@@ -564,6 +555,7 @@ float sentenceScore(const std::vector<token>& queryTokens, sentence sent, const 
     }
     else {distMultip = 1.0f / static_cast<float>(queryTokens.size());};
 
+    // poprawka: liczenie wszystkich wystąpień do gęstości
     int pos = occurrences[0].second[0];
     std::size_t occurrenceCount = 0;
     for (const auto& occurrence : occurrences) {
@@ -575,7 +567,7 @@ float sentenceScore(const std::vector<token>& queryTokens, sentence sent, const 
     const float leadInSentenceMultip = 2.0f / (static_cast<float>(pos) + 1.0f);
     const float leadOutSentenceMultip = std::sqrt(1.0f / (static_cast<float>(index) + 1.0f));
 
-    const float score = density * leadInSentenceMultip * leadOutSentenceMultip * distMultip; // ten wzor jakos mozna bedzie dopracowac wagami ale wstepnie dziala
+    const float score = density * leadInSentenceMultip * leadOutSentenceMultip * distMultip;
     return score;
 }
 
@@ -608,6 +600,7 @@ articleScore search(std::string& query, std::vector<token>& tokens, std::vector<
     std::vector<std::string> queryTokens = tokenizer(query);
     std::vector<token> searchTokens;
 
+    // zmiana: usuwane duplikaty niezaleznie od sasiedztwa
     std::set<std::string> seenQueryTokens;
     auto last = std::remove_if(queryTokens.begin(), queryTokens.end(),
       [&seenQueryTokens](const std::string& queryToken) {
@@ -700,8 +693,7 @@ articleScore search(std::string& query, std::vector<token>& tokens, std::vector<
 int main() {
     SetConsoleCP(CP_UTF8);
     SetConsoleOutputCP(CP_UTF8);
-
-
+    
     std::vector<docData> documents = createDocs();
     std::vector<token> tokens = createTokens(documents);
 
