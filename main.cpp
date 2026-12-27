@@ -15,6 +15,7 @@
 #include <cmath>
 #include <set>
 #include <windows.h>
+#include <iterator>
 
 namespace fs = std::filesystem;
 
@@ -147,7 +148,11 @@ std::vector<std::string> tokenizer(std::string& phrase) {
     std::vector<std::string> strings;
 
     // czarna magia
-    std::u32string unicode = utf8::utf8to32(phrase);
+    std::u32string unicode;
+    utf8::utf8to32(
+        phrase.begin(), phrase.end(),
+        std::back_inserter(unicode)
+    );
 
     for (char32_t& c : unicode) {
         normPlChar(c);
@@ -157,7 +162,12 @@ std::vector<std::string> tokenizer(std::string& phrase) {
         }
     }
 
-    phrase = utf8::utf32to8(unicode);
+    std::string normalized;
+    utf8::utf32to8(
+        unicode.begin(), unicode.end(),
+        std::back_inserter(normalized)
+    );
+    phrase = normalized;
     // ---------
 
     std::string word;
