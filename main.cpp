@@ -488,7 +488,7 @@ float distBetweenOcurs(const auto& occurrences) {
         chains = newChains;
     }
 
-    for (chain chain: chains) {
+    for (chain& chain: chains) {
         int orderScore = 0;
         for (int i = 0; i < static_cast<int>(chain.positions.size())-1; ++i) {
             if (chain.positions[i+1] > chain.positions[i]) {
