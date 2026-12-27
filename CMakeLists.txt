@@ -14,3 +14,16 @@ add_executable(wyszukiwarka
 target_include_directories(wyszukiwarka PRIVATE
         third_party/utfcpp/source
 )
+
+include(CTest)
+
+if(BUILD_TESTING)
+    add_executable(search_engine_tests
+            tests/search_tests.cpp)
+
+    target_include_directories(search_engine_tests PRIVATE
+            third_party/utfcpp/source
+    )
+
+    add_test(NAME search_engine_behavior COMMAND search_engine_tests)
+endif()
