@@ -436,28 +436,54 @@ std::vector<sentence> docSentences(const docData& doc) {
         return docSentences;
     }
 
-    sentence currentSentence;
-    char ch;
-    bool afterDotAndSpace = false;
-    char prevChar = '\0';
-
-    while (file.get(ch)) {
-        if (ch == '\n' || ch == '\r') {
-            ch = ' ';
+    const std::string fileContents{
+        std::istreambuf_iterator<char>(file),
+        std::istreambuf_iterator<char>()
+    };
+    std::u32string unicode;
+    utf8::utf8to32(
+        fileContents.begin(), fileContents.end(),
+        std::back_inserter(unicode)
+    );
+    for (char32_t& ch : unicode) {
+        if (ch == U'\n' || ch == U'\r') {
+            ch = U' ';
         }
+    }
 
-        if (afterDotAndSpace && std::isupper(static_cast<unsigned char>(ch))) {
+    std::string normalizedContents;
+    utf8::utf32to8(
+        unicode.begin(), unicode.end(),
+        std::back_inserter(normalizedContents)
+    );
+
+    sentence currentSentence;
+    bool afterDotAndSpace = false;
+    char32_t prevChar = U'\0';
+    std::size_t bytePosition = 0;
+
+    for (char32_t ch : unicode) {
+        const bool isUppercase =
+            (ch >= U'A' && ch <= U'Z') ||
+            ch == U'Ą' || ch == U'Ć' || ch == U'Ę' || ch == U'Ł' ||
+            ch == U'Ń' || ch == U'Ó' || ch == U'Ś' || ch == U'Ź' ||
+            ch == U'Ż';
+
+        if (afterDotAndSpace && isUppercase) {
             docSentences.push_back(currentSentence);
             int nextPos = currentSentence.position + static_cast<int>(currentSentence.content.length());
             currentSentence = sentence{nextPos, ""};
             afterDotAndSpace = false;
-        } else if (prevChar == '.' && ch == ' ') {
+        } else if (prevChar == U'.' && ch == U' ') {
             afterDotAndSpace = true;
-        } else if (ch != ' ') {
+        } else if (ch != U' ') {
             afterDotAndSpace = false;
         }
 
-        currentSentence.content.push_back(ch);
+        const std::size_t codepointLength =
+            ch <= 0x7F ? 1 : ch <= 0x7FF ? 2 : ch <= 0xFFFF ? 3 : 4;
+        currentSentence.content.append(normalizedContents, bytePosition, codepointLength);
+        bytePosition += codepointLength;
         prevChar = ch;
     }
 
@@ -498,6 +524,7 @@ float distBetweenOcurs(const auto& occurrences) {
             };
         }
         chain.score = static_cast<float>(orderScore) / (static_cast<float>(chain.distance()) + 0.25f);
+        // Order-neutral alternative: chain.score = 1.0f / (static_cast<float>(chain.distance()) + 0.25f);
     }
 
     std::sort(chains.begin(), chains.end(), [](chain& a , chain& b) {
@@ -537,9 +564,14 @@ float sentenceScore(const std::vector<token>& queryTokens, sentence sent, const 
     }
     else {distMultip = 1.0f / static_cast<float>(queryTokens.size());};
 
-    const int pos = occurrences[0].second[0];
+    int pos = occurrences[0].second[0];
+    std::size_t occurrenceCount = 0;
+    for (const auto& occurrence : occurrences) {
+        occurrenceCount += occurrence.second.size();
+        pos = std::min(pos, occurrence.second[0]);
+    }
 
-    const float density = static_cast<float>(occurrences[0].second.size()) / static_cast<float>(tokenized.size());
+    const float density = static_cast<float>(occurrenceCount) / static_cast<float>(tokenized.size());
     const float leadInSentenceMultip = 2.0f / (static_cast<float>(pos) + 1.0f);
     const float leadOutSentenceMultip = std::sqrt(1.0f / (static_cast<float>(index) + 1.0f));
 
@@ -576,7 +608,11 @@ articleScore search(std::string& query, std::vector<token>& tokens, std::vector<
     std::vector<std::string> queryTokens = tokenizer(query);
     std::vector<token> searchTokens;
 
-    auto last = std::unique(queryTokens.begin(), queryTokens.end());
+    std::set<std::string> seenQueryTokens;
+    auto last = std::remove_if(queryTokens.begin(), queryTokens.end(),
+      [&seenQueryTokens](const std::string& queryToken) {
+          return !seenQueryTokens.insert(queryToken).second;
+      });
     queryTokens.erase(last, queryTokens.end());
 
 
