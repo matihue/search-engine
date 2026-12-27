@@ -308,6 +308,8 @@ float wordSimilarity(const std::string& word1, const std::string& word2) {
     return static_cast<float>(similarity) / static_cast<float>(all);
 }
 
+constexpr float minimumFuzzySimilarity = 0.10f;
+
 std::vector<std::pair<std::vector<token>::iterator, float>> checkNearWords(std::vector<token>::iterator& iter, const std::string& word, std::vector<token>& tokens) {
 
     std::vector<std::pair<std::vector<token>::iterator, float>> words;
@@ -596,7 +598,8 @@ articleScore search(std::string& query, std::vector<token>& tokens, std::vector<
         }
         else {
             auto bestResult = fuzzySearch(token, tokens);
-            if (bestResult == tokens.end()) {
+            if (bestResult == tokens.end() ||
+                wordSimilarity(token, bestResult->name) < minimumFuzzySimilarity) {
                 return articleScore{.index = -1, .score = 0};
             }
 
